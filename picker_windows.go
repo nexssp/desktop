@@ -51,7 +51,7 @@ func (NativePicker) PickFile(ctx context.Context, request FilePickerRequest) (Fi
 	if err := checkContext(ctx); err != nil {
 		return FileSelection{}, err
 	}
-	path, err := showFileDialog(request, false, false)
+	path, err := showFileDialog(request, false, false, false)
 	return FileSelection{Path: path}, err
 }
 
@@ -74,7 +74,7 @@ func (NativePicker) PickFolders(ctx context.Context, request FolderPickerRequest
 	return FoldersSelection{Paths: paths}, err
 }
 
-func showFileDialog(request FilePickerRequest, folders, multiple bool) (string, error) {
+func showFileDialog(request FilePickerRequest, folders, multiple, returnCurrentFolder bool) (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := initializeCOM(); err != nil {
@@ -123,9 +123,19 @@ func showFileDialog(request FilePickerRequest, folders, multiple bool) (string, 
 	}
 	var item unsafe.Pointer
 	if _, err := comCall(dialog, 20, uintptr(unsafe.Pointer(&item))); err != nil {
+		if folders {
+			return folderSelectionFallback(err, returnCurrentFolder, func() (string, error) {
+				return dialogCurrentFolderPath(dialog)
+			})
+		}
 		return "", err
 	}
 	if item == nil {
+		if folders {
+			return folderSelectionFallback(nil, returnCurrentFolder, func() (string, error) {
+				return dialogCurrentFolderPath(dialog)
+			})
+		}
 		return "", errors.New("native dialog returned no selected item")
 	}
 	defer comCall(item, 2)
@@ -133,7 +143,19 @@ func showFileDialog(request FilePickerRequest, folders, multiple bool) (string, 
 }
 
 func showFolderDialog(request FolderPickerRequest, multiple bool) (string, error) {
-	return showFileDialog(FilePickerRequest{Title: request.Title, InitialDirectory: request.InitialDirectory}, true, multiple)
+	return showFileDialog(FilePickerRequest{Title: request.Title, InitialDirectory: request.InitialDirectory}, true, multiple, request.ReturnCurrentFolder)
+}
+
+func dialogCurrentFolderPath(dialog unsafe.Pointer) (string, error) {
+	var folder unsafe.Pointer
+	if _, err := comCall(dialog, 13, uintptr(unsafe.Pointer(&folder))); err != nil {
+		return "", err
+	}
+	if folder == nil {
+		return "", errors.New("native dialog returned no current folder")
+	}
+	defer comCall(folder, 2)
+	return itemPath(folder)
 }
 
 func showFolderDialogMany(request FolderPickerRequest) ([]string, error) {

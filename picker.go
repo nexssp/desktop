@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
 )
 
 const dialogCanceledHRESULT = 0x800704C7
@@ -31,6 +32,9 @@ type FilePickerRequest struct {
 type FolderPickerRequest struct {
 	Title            string `json:"title,omitempty"`
 	InitialDirectory string `json:"initial_directory,omitempty"`
+	// ReturnCurrentFolder requests the dialog's current folder when it returns
+	// no selected item. It does not affect dialog cancellation.
+	ReturnCurrentFolder bool `json:"return_current_folder,omitempty"`
 }
 
 // FileSelection is the result of a file picker. An empty Path means the user
@@ -81,4 +85,18 @@ func ValidateFilePath(path string) (string, error) {
 		return "", errors.New("native file dialog succeeded without a selected path")
 	}
 	return path, nil
+}
+
+func folderSelectionFallback(selectionErr error, returnCurrentFolder bool, currentFolder func() (string, error)) (string, error) {
+	if !returnCurrentFolder {
+		if selectionErr != nil {
+			return "", selectionErr
+		}
+		return "", errors.New("native dialog returned no selected item")
+	}
+	path, err := currentFolder()
+	if err != nil {
+		return "", errors.Join(selectionErr, fmt.Errorf("get current folder: %w", err))
+	}
+	return ValidateFilePath(path)
 }
