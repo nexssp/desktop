@@ -87,19 +87,16 @@ func showFileDialog(request FilePickerRequest, folders, multiple, returnCurrentF
 	}
 	defer comCall(dialog, 2)
 
-	options := uintptr(fosForceFileSystem)
+	requestedOptions := uint32(fosForceFileSystem)
 	if folders {
-		options |= fosPickFolders
+		requestedOptions |= fosPickFolders
 	} else {
-		options |= fosPathMustExist | fosFileMustExist
+		requestedOptions |= fosPathMustExist | fosFileMustExist
 	}
 	if multiple {
-		options |= fosAllowMultiSelect
+		requestedOptions |= fosAllowMultiSelect
 	}
-	if _, err := comCall(dialog, 10, uintptr(unsafe.Pointer(&options))); err != nil {
-		return "", err
-	}
-	if _, err := comCall(dialog, 9, options); err != nil {
+	if err := setDialogOptions(dialog, requestedOptions); err != nil {
 		return "", err
 	}
 	if err := setDialogTitle(dialog, request.Title); err != nil {
@@ -146,6 +143,18 @@ func showFolderDialog(request FolderPickerRequest, multiple bool) (string, error
 	return showFileDialog(FilePickerRequest{Title: request.Title, InitialDirectory: request.InitialDirectory}, true, multiple, request.ReturnCurrentFolder)
 }
 
+// setDialogOptions merges requested flags after GetOptions overwrites its output pointer.
+func setDialogOptions(dialog unsafe.Pointer, requestedOptions uint32) error {
+	var existingOptions uint32
+	if _, err := comCall(dialog, 10, uintptr(unsafe.Pointer(&existingOptions))); err != nil {
+		return err
+	}
+	runtime.KeepAlive(&existingOptions)
+	options := uintptr(existingOptions | requestedOptions)
+	_, err := comCall(dialog, 9, options)
+	return err
+}
+
 func dialogCurrentFolderPath(dialog unsafe.Pointer) (string, error) {
 	var folder unsafe.Pointer
 	if _, err := comCall(dialog, 13, uintptr(unsafe.Pointer(&folder))); err != nil {
@@ -170,11 +179,8 @@ func showFolderDialogMany(request FolderPickerRequest) ([]string, error) {
 		return nil, err
 	}
 	defer comCall(dialog, 2)
-	options := uintptr(fosForceFileSystem | fosPickFolders | fosAllowMultiSelect)
-	if _, err := comCall(dialog, 10, uintptr(unsafe.Pointer(&options))); err != nil {
-		return nil, err
-	}
-	if _, err := comCall(dialog, 9, options); err != nil {
+	requestedOptions := uint32(fosForceFileSystem | fosPickFolders | fosAllowMultiSelect)
+	if err := setDialogOptions(dialog, requestedOptions); err != nil {
 		return nil, err
 	}
 	if err := setDialogTitle(dialog, request.Title); err != nil {
