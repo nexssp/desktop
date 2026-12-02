@@ -100,3 +100,17 @@ func folderSelectionFallback(selectionErr error, returnCurrentFolder bool, curre
 	}
 	return ValidateFilePath(path)
 }
+
+func foldersSelectionFallback(selectionErr error, returnCurrentFolder bool, currentFolder func() (string, error)) ([]string, error) {
+	if !returnCurrentFolder {
+		if selectionErr != nil {
+			return []string{}, selectionErr
+		}
+		return []string{}, errors.New("native dialog returned no selected items")
+	}
+	path, err := folderSelectionFallback(selectionErr, true, currentFolder)
+	if err != nil {
+		return []string{}, err
+	}
+	return []string{path}, nil
+}

@@ -191,17 +191,23 @@ func showFolderDialogMany(request FolderPickerRequest) ([]string, error) {
 	if showErr != nil {
 		return nil, showErr
 	}
+	currentFolder := func() (string, error) {
+		return dialogCurrentFolderPath(dialog)
+	}
 	var items unsafe.Pointer
 	if _, err := comCall(dialog, 27, uintptr(unsafe.Pointer(&items))); err != nil {
-		return nil, err
+		return foldersSelectionFallback(err, request.ReturnCurrentFolder, currentFolder)
 	}
 	if items == nil {
-		return nil, errors.New("native dialog returned no selected items")
+		return foldersSelectionFallback(nil, request.ReturnCurrentFolder, currentFolder)
 	}
 	defer comCall(items, 2)
 	var count uint32
 	if _, err := comCall(items, 7, uintptr(unsafe.Pointer(&count))); err != nil {
 		return nil, err
+	}
+	if count == 0 {
+		return foldersSelectionFallback(nil, request.ReturnCurrentFolder, currentFolder)
 	}
 	paths := make([]string, 0, count)
 	for index := uint32(0); index < count; index++ {

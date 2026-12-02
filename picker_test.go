@@ -50,6 +50,98 @@ func TestValidateFilePath(t *testing.T) {
 	}
 }
 
+func TestFoldersSelectionFallback(t *testing.T) {
+	selectionErr := errors.New("selection unavailable")
+	currentFolderErr := errors.New("current folder unavailable")
+	for _, test := range []struct {
+		name                string
+		selectionErr        error
+		returnCurrentFolder bool
+		currentFolderPath   string
+		currentFolderErr    error
+		wantPaths           []string
+		wantErr             error
+		wantErrText         string
+		wantSelectionErr    error
+		wantCurrentFolder   bool
+	}{
+		{
+			name:         "default preserves selection error",
+			selectionErr: selectionErr,
+			wantPaths:    []string{},
+			wantErr:      selectionErr,
+		},
+		{
+			name:        "default rejects empty selection",
+			wantPaths:   []string{},
+			wantErrText: "native dialog returned no selected items",
+		},
+		{
+			name:                "opt in returns current folder after selection error",
+			selectionErr:        selectionErr,
+			returnCurrentFolder: true,
+			currentFolderPath:   `C:\Users\Example`,
+			wantPaths:           []string{`C:\Users\Example`},
+			wantCurrentFolder:   true,
+		},
+		{
+			name:                "opt in returns current folder after empty selection",
+			returnCurrentFolder: true,
+			currentFolderPath:   `C:\Users\Example`,
+			wantPaths:           []string{`C:\Users\Example`},
+			wantCurrentFolder:   true,
+		},
+		{
+			name:                "empty current folder is rejected",
+			returnCurrentFolder: true,
+			wantPaths:           []string{},
+			wantErrText:         "native file dialog succeeded without a selected path",
+			wantCurrentFolder:   true,
+		},
+		{
+			name:                "current folder error preserves selection error",
+			selectionErr:        selectionErr,
+			returnCurrentFolder: true,
+			currentFolderErr:    currentFolderErr,
+			wantPaths:           []string{},
+			wantErr:             currentFolderErr,
+			wantSelectionErr:    selectionErr,
+			wantCurrentFolder:   true,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			currentFolderCalled := false
+			gotPaths, gotErr := foldersSelectionFallback(test.selectionErr, test.returnCurrentFolder, func() (string, error) {
+				currentFolderCalled = true
+				return test.currentFolderPath, test.currentFolderErr
+			})
+			if gotPaths == nil || len(gotPaths) != len(test.wantPaths) {
+				t.Fatalf("foldersSelectionFallback() paths = %q, want %q", gotPaths, test.wantPaths)
+			}
+			for index := range gotPaths {
+				if gotPaths[index] != test.wantPaths[index] {
+					t.Fatalf("foldersSelectionFallback() paths = %q, want %q", gotPaths, test.wantPaths)
+				}
+			}
+			if test.wantErr != nil && !errors.Is(gotErr, test.wantErr) {
+				t.Fatalf("foldersSelectionFallback() error = %v, want %v", gotErr, test.wantErr)
+			}
+			if test.wantSelectionErr != nil && !errors.Is(gotErr, test.wantSelectionErr) {
+				t.Fatalf("foldersSelectionFallback() error = %v, want selection error %v", gotErr, test.wantSelectionErr)
+			}
+			if test.wantErrText != "" && (gotErr == nil || gotErr.Error() != test.wantErrText) {
+				t.Fatalf("foldersSelectionFallback() error = %v, want %q", gotErr, test.wantErrText)
+			}
+			if test.wantErr == nil && test.wantSelectionErr == nil && test.wantErrText == "" && gotErr != nil {
+				t.Fatalf("foldersSelectionFallback() error = %v, want nil", gotErr)
+			}
+			if currentFolderCalled != test.wantCurrentFolder {
+				t.Fatalf("current-folder lookup called = %t, want %t", currentFolderCalled, test.wantCurrentFolder)
+			}
+		})
+	}
+}
+
 func TestFolderSelectionFallback(t *testing.T) {
 	selectionErr := errors.New("selection unavailable")
 	currentFolderErr := errors.New("current folder unavailable")
