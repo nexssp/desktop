@@ -2,6 +2,7 @@ package nexssflow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -58,7 +59,7 @@ func TestNewBundleExposesGenericDesktopActions(t *testing.T) {
 	if bundle.ID != "desktop" || len(bundle.Libraries) != 1 || bundle.Libraries[0].Name != "desktop" {
 		t.Fatalf("bundle identity = %#v", bundle)
 	}
-	want := []string{"nexss.desktop.pick_file", "nexss.desktop.pick_folder", "nexss.desktop.pick_folders"}
+	want := []string{"nexss.desktop.pick_file", "nexss.desktop.pick_folder", "nexss.desktop.pick_folders", "nexss.desktop.open_app_window"}
 	got := make([]string, 0, len(bundle.Libraries[0].Actions))
 	for _, act := range bundle.Libraries[0].Actions {
 		got = append(got, act.Describe().Name)
@@ -98,6 +99,53 @@ func TestPickFileActionUsesInjectedServiceAndRequestContext(t *testing.T) {
 	}
 	if picker.ctxRequestID != "request-17" || picker.ctxEndpoint != "nexss.desktop.pick_file" {
 		t.Fatalf("service request context = request %q, endpoint %q", picker.ctxRequestID, picker.ctxEndpoint)
+	}
+}
+
+func TestOpenAppWindowRequestUsesURLInputName(t *testing.T) {
+	encoded, err := json.Marshal(OpenAppWindowRequest{URL: "https://example.com/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != `{"url":"https://example.com/app"}` {
+		t.Fatalf("request JSON = %s, want url field", encoded)
+	}
+}
+
+func TestOpenAppWindowActionForwardsURLAndMapsErrors(t *testing.T) {
+	var gotURL string
+	var gotEndpoint string
+	act := newOpenAppWindowAction(func(ctx context.Context, raw string) error {
+		gotURL = raw
+		gotEndpoint = xctx.EndpointFrom(ctx)
+		return context.Canceled
+	})
+	_, err := act.DoAny(context.Background(), OpenAppWindowRequest{URL: "https://example.com/app"})
+	if xerr.KindFrom(err) != xerr.KindCanceled || gotURL != "https://example.com/app" || gotEndpoint != "nexss.desktop.open_app_window" {
+		t.Fatalf("error = %v, URL = %q, endpoint = %q", err, gotURL, gotEndpoint)
+	}
+	_, err = act.DoAny(context.Background(), OpenAppWindowRequest{URL: "/relative"})
+	if xerr.KindFrom(err) != xerr.KindBadRequest {
+		t.Fatalf("invalid URL error = %v, want bad request", err)
+	}
+}
+
+func TestMapAppWindowError(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+		want xerr.Kind
+	}{
+		{"canceled", context.Canceled, xerr.KindCanceled},
+		{"deadline", context.DeadlineExceeded, xerr.KindTimeout},
+		{"invalid URL", desktop.ErrInvalidAppURL, xerr.KindBadRequest},
+		{"unavailable", errors.New("browser startup failed"), xerr.KindUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := xerr.KindFrom(mapAppWindowError(test.err)); got != test.want {
+				t.Fatalf("error kind = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

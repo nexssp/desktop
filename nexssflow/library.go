@@ -1,4 +1,4 @@
-// Package nexssflow exposes optional generic desktop-picker actions to NFlow.
+// Package nexssflow exposes optional generic desktop actions to NFlow.
 // Importing this package is not required by applications that use the desktop
 // core directly.
 package nexssflow
@@ -37,6 +37,11 @@ type PickFolderRequest struct {
 	InitialDirectory string `json:"initial_directory,omitempty"`
 }
 
+// OpenAppWindowRequest is the typed input accepted by nexss.desktop.open_app_window.
+type OpenAppWindowRequest struct {
+	URL string `json:"url"`
+}
+
 // Bundle constructs a Flow bundle backed by the current platform's native
 // desktop dialogs. The bundle accepts no @require options.
 func Bundle(_ map[string]string) compiler.Bundle {
@@ -60,11 +65,12 @@ func bundle(picker Picker) compiler.Bundle {
 		ID: ID,
 		Libraries: []action.Library{{
 			Name:        "desktop",
-			Description: "Native desktop selection actions",
+			Description: "Native desktop picker and app-window actions",
 			Actions: []action.AnyAction{
 				newPickFileAction(picker),
 				newPickFolderAction(picker),
 				newPickFoldersAction(picker),
+				newOpenAppWindowAction(desktop.OpenAppWindow),
 			},
 		}},
 	}
@@ -113,6 +119,35 @@ func newPickFoldersAction(picker Picker) action.AnyAction {
 		}
 		return result, nil
 	}).Description("Open a native multi-folder picker and return the selected paths.").Tag("desktop", "picker").Build()
+}
+
+func newOpenAppWindowAction(open func(context.Context, string) error) action.AnyAction {
+	return action.New("nexss.desktop.open_app_window", func(ctx context.Context, request OpenAppWindowRequest) (struct{}, error) {
+		if err := desktop.ValidateAppURL(request.URL); err != nil {
+			return struct{}{}, xerr.BadRequest("desktop: invalid app-window URL", err)
+		}
+		ctx = actionContext(ctx, "nexss.desktop.open_app_window")
+		if err := open(ctx, request.URL); err != nil {
+			return struct{}{}, mapAppWindowError(err)
+		}
+		return struct{}{}, nil
+	}).Description("Open an absolute HTTP(S) URL in a visible Chromium app window and wait for it to close.").Tag("desktop", "window").Build()
+}
+
+func mapAppWindowError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return xerr.Canceled("desktop app window canceled", err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return xerr.Timeout("desktop app window timed out", err)
+	}
+	if errors.Is(err, desktop.ErrInvalidAppURL) {
+		return xerr.BadRequest("desktop: invalid app-window URL", err)
+	}
+	if _, ok := errors.AsType[*xerr.AppError](err); ok {
+		return err
+	}
+	return xerr.Unavailable("Chromium app window could not be opened", err)
 }
 
 func validateFileRequest(request PickFileRequest) error {
