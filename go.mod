@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/chromedp/chromedp v0.25.0
-	github.com/nexssp/flow v0.139.1
+	github.com/nexssp/flow v0.139.4
 	github.com/nexssp/kernel v1.1.2
 	golang.org/x/sys v0.51.0
 )
