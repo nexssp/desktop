@@ -4,13 +4,13 @@ go 1.27.5
 
 require (
 	github.com/chromedp/chromedp v0.25.0
-	github.com/nexssp/flow v0.139.4
+	github.com/nexssp/flow v0.140.0
 	github.com/nexssp/kernel v1.1.2
 	golang.org/x/sys v0.51.0
 )
 
 require (
-	github.com/chromedp/cdproto v0.162.7 // indirect
+	github.com/chromedp/cdproto v0.162.8 // indirect
 	github.com/expr-lang/expr v1.18.2 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.17 // indirect
 	github.com/go-json-experiment/json v1.27.2 // indirect
